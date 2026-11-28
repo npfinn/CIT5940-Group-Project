@@ -1,6 +1,6 @@
 # Tech News Search Engine: Project Report
 
-## Brief Summary
+## Executive Summary
 
 This is an in-memory, command-line search engine for a big pile of tech news articles. It loads the articles from a CSV or JSON file, and then you can search by keyword, get autocomplete suggestions, browse articles by date, look one up by ID, and see which topics were trending in a given month. You can use it two ways: Interactive Mode walks you through an 8-option menu and asks for each input, while Command Mode lets you type commands directly (`search`, `autocomplete`, `topics`, `trends`, `articles`, `article`, `stats`, `help`, `menu`).
 
@@ -84,7 +84,7 @@ Shared by all tiers:  common.dto (Article)   logging (AppLogger)
 | Tier / package | What it's responsible for |
 |---|---|
 | `ui` (presentation) | Everything the user sees and types: the startup messages, main menu, Interactive Mode, Command Mode, help, and the exit messages. It prints results and error messages, but it doesn't do any searching itself and never touches the data tier. Input and output streams are passed into its constructor, which is what lets us test it with scripted input. |
-| `processor` (application logic) | The actual logic. `SearchEngineService` is the one class the UI talks to. It handles keyword search, autocomplete (max 10 suggestions), articles by date range, article by ID, top topics, trends and stats. `InputValidator` checks dates (`YYYY-MM-DD`) and periods (`YYYY-MM`) and throws an `InvalidInputException` with a message the user can read. |
+| `processor` (application logic) | This holds the logic of the services. `SearchEngineService` is the one class the UI talks to. It handles keyword search, autocomplete (max 10 suggestions), articles by date range, article by ID, top topics, trends and stats. `InputValidator` checks dates (`YYYY-MM-DD`) and periods (`YYYY-MM`) and throws an `InvalidInputException` with a message the user can read. |
 | `datamanagement` (data) | Reads the CSV or JSON file, drops duplicate IDs, and keeps the articles and indexes in memory. The processor only sees it through the `ArticleRepository` interface, which spells out the rules every implementation has to follow (case-insensitive lookups, never return null, no input validation). |
 | `common.dto` | The plain `Article` class that gets passed between tiers. |
 | `logging` | `AppLogger`, our Singleton logger (see Design Patterns). |
@@ -100,7 +100,7 @@ SearchEngineService service = new SearchEngineService(repository);
 ConsoleUI ui = new ConsoleUI(service, System.in, System.out);
 ```
 
-**Why we split it this way.** Each tier can be tested on its own. The UI tests type scripted input into `ConsoleUI` and check what it prints, and the service tests use a stub repository with canned data. Bad input also stays easy to handle: validation problems come up from the processor as an `InvalidInputException`, so the UI just prints the message and shows the prompt again instead of crashing.
+Each tier can be tested on its own. The UI tests type scripted input into `ConsoleUI` and check what it prints. Bad input also stays easy to handle: validation problems come up from the processor as an `InvalidInputException`, so the UI just prints the message and shows the prompt again instead of crashing.
 
 ### Data Structures & Refactoring
 
