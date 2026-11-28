@@ -54,7 +54,49 @@ The project is a Maven project and needs JDK 25 or higher.
 
 ### Execution
 
-....
+Compile first (see Compilation above). The program reads two optional arguments, so it can be started with none, one or two.
+
+#### Command-line arguments
+
+| Position | Argument | Meaning |
+|---|---|---|
+| 1st (optional) | data file | Path to the articles file. The format is picked from the file extension: `.csv` for CSV and `.json` for JSON. |
+| 2nd (optional) | log file | Path to the file the log is written to. Missing folders are created. |
+
+The log file is opened in append mode, so running the program again adds to the same file instead of replacing it. All logging goes to this file and nothing is logged to the console.
+
+#### Default behavior
+
+| If you don't give... | The program uses... |
+|---|---|
+| the data file | `data/articles.csv` |
+| the log file | `tech_news_search.log` in the folder you ran the program from |
+
+The stop-word list is always read from `stop_words.txt` (in the `data` folder), using a relative path.
+
+#### Example commands
+
+All commands are run from the project root. The first one uses both defaults, the second picks a data file, and the third picks both files.
+
+**With Maven (`exec:java`):**
+
+```bash
+mvn exec:java -Dexec.mainClass="edu.upenn.cit5940.Main"
+mvn exec:java -Dexec.mainClass="edu.upenn.cit5940.Main" -Dexec.args="data/articles_small.json"
+mvn exec:java -Dexec.mainClass="edu.upenn.cit5940.Main" -Dexec.args="data/articles_small.csv logs/my_run.log"
+```
+
+**With plain `java`:** this puts our compiled classes and the libraries (Jackson, OpenCSV) on the classpath. Write the classpath once, then reuse it:
+
+```bash
+CP="target/classes:$(mvn dependency:build-classpath -q -Dmdep.outputFile=/dev/stdout)"
+
+java -cp "$CP" edu.upenn.cit5940.Main
+java -cp "$CP" edu.upenn.cit5940.Main data/articles_small.json
+java -cp "$CP" edu.upenn.cit5940.Main data/articles_small.csv logs/my_run.log
+```
+
+**Using the program.** After the startup messages you get the main menu: type `1` for Interactive Mode, `2` for Command Mode, `3` for help, or `4` to exit. In Command Mode, type `help` to list the commands and `menu` to go back. To see what happened during a run, open the log file, for example `cat logs/my_run.log`.
 
 ## Part 2: System Design
 
@@ -114,7 +156,7 @@ The `topics <period>` command shows the 10 most common words in a month. The rep
 **Why a heap.** If a month has n different words, sorting them all costs O(n log n). The size-limited heap costs O(n log k) where k is 10, so each word only needs a few comparisons, and we only keep 10 entries in memory instead of a sorted copy of everything. A month of tech news can easily have thousands of different words, and we only want 10 of them, so that's a good fit. The explicit tie-break also means the output is always the same for the same data, including which word makes the list when several are tied for 10th place.
 
 
-...
+#### HashMap inverted index (refactored from BST)
 
 ### Design Patterns
 
@@ -152,8 +194,4 @@ public final class AppLogger {
 - We log startup, data loading, every menu choice, every command and search query (with how many results came back), validation failures, and exit.
 
 
-...
-
-### Challenges Faced (Optional)
-
-Not written yet.
+#### Strategy: CSV and JSON parsers
