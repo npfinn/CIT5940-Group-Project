@@ -23,7 +23,7 @@ import java.io.IOException;
  */
 public class Main {
     // data file used when no first argument is given
-    private static final String DEFAULT_DATA_FILE = "data/articles_small.csv";
+    private static final String DEFAULT_DATA_FILE = "data/articles.csv";
     // log file used when no second argument is given
     private static final String DEFAULT_LOG_FILE = "tech_news_search.log";
 

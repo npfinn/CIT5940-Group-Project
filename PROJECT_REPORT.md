@@ -28,6 +28,10 @@ The project is a Maven project and needs JDK 25 or higher.
    export JAVA_HOME=$(/usr/libexec/java_home -v 25)
    # Linux
    export JAVA_HOME=/path/to/jdk-25
+   # Windows (Powershell)
+   Replace example path if JDK is installed elsewhere and update path so terminal uses the specific version of java:
+   $env:JAVA_HOME = "C:\Program Files\Java\jdk-25.0.4.1"
+   $env:Path = "$env:JAVA_HOME\bin;$env:Path"
    ```
 
 **Steps**
@@ -53,6 +57,56 @@ The project is a Maven project and needs JDK 25 or higher.
    ```
 
 ### Execution
+
+1. Open a terminal in the project root. This is the folder containing pom.xml. If you folklowed the compilation steps above, stay in the same folder
+
+2. Make sure the files for input are available. The stop-word file needs to be at data/stop_words.txt. For testing, you can use the samepl CSV oir JSON in the data folder, or provide a path to the full dataset
+
+3. Run our application: After you compile, use the following commands. The commands work in Windows PowerSHell, macOS terminal, and linux terminal.
+
+	3.1. Run with the default files:
+		mvn exec:java "-Dexec.mainClass=edu.upenn.cit5940.Main"
+		
+		with no arguments, the application will default to reading data/articles.csv and writes logs to techn_news_search.log. Make sure that the default file exists at that location
+		
+	3.2. Run with sample CSV:
+		mvn exec:java "-Dexec.mainClass=edu.upenn.cit5940.Main" "-Dexec.args=data/articles_small.csv"
+		
+	3.3. Run with sample JSON:
+		mvn exec:java "-Dexec.mainClass=edu.upenn.cit5940.Main" "-Dexec.args=data/articles_small.json"
+		
+	3.4. If you want to specifcy both the data file and the log file:
+		mvn exec:java "-Dexec.mainClass=edu.upenn.cit5940.Main" "-Dexec.args=data/articles_small.json logs/json_run.log"
+		
+		*The first argument is the data file, and the second is log file. 
+
+4. Wait for the application to load. The app chooses parser based on the .csv or .json extension, loads the articles, and builds the index. It will then display the loaded article count and our main menu.
+
+	4.1. Duplicate article IDs are skipped, keeping the first valid article
+	
+	4.2. Records with missing required fields or dates that are invalid are skipped and logged
+	
+	4.3 If the data cannot be read or if the stop word cannot be read, then our application will display an error and stops before opening the menu
+	
+5. Choose a mode.
+
+	5.1. Enter 1 for interactive mode. it will walk through the options and ask for inputs.
+	
+	5.2. Enter 2 for command mode, where commands can be directly typed in after the prompt.
+	
+	5.3. Enter 3 for help and documentation
+	
+	5.4. Sample commands for searching:
+		1. search chip shortage
+		2. stats
+		3. topics 2023-04
+		
+		**Our dates use YYYY-MM-DD formatting, and periods of months use YYYY-MM. You can enter help in command mode for a list of commands
+		
+6. Exiting the application.
+	
+	6.1 Enter menu in command mode, or choose option 8 in interactive mode to get back to the main menu. You can then type 4 from the main menu to exit the application.
+	
 
 ....
 
@@ -113,6 +167,53 @@ The `topics <period>` command shows the 10 most common words in a month. The rep
 
 **Why a heap.** If a month has n different words, sorting them all costs O(n log n). The size-limited heap costs O(n log k) where k is 10, so each word only needs a few comparisons, and we only keep 10 entries in memory instead of a sorted copy of everything. A month of tech news can easily have thousands of different words, and we only want 10 of them, so that's a good fit. The explicit tie-break also means the output is always the same for the same data, including which word makes the list when several are tied for 10th place.
 
+### HashMap Inverted Index
+
+We changed the HW6 Inverted index from a Binary Search Tree to a Hashmap<String, List<Article>>. Each word maps to the articles containing it. 
+
+
+**How it works.** We combine each articles title and body, convert its text to lowercase, and split it into words. We exclude stop words and any single-character tokens. Each article is added only once per word and for multiple search words, we keep article containing all of them and return the results in order
+
+**Why a HashMap.** HashMap provides on average O(1) lookup for a words article list. A BST lookup depends on its height and takes O(n) when not balanced. The HashMap makes finding each words list faster on average.
+
+### Trie for autocomplete
+
+The autocomplete command uses the HW8 Trie implementation in CUstomTrie, storing words from article titles and bodies.
+
+
+**How it works.** Each node stores child characters and will mark it if the complete word ends there. We visit the next letters alphabetically and stop once we reach the requested limit, up to 10 suggestions.
+
+**Why a trie.** We use a trie because it allows us to go straight to the prefix instead of having to check every word
+
+
+### TreeMap for article dates
+
+ArticleDateIndex uses a TreeMap<LocalDate, List<Article>> for the articles command. Each date holds a list of articles published that day.
+
+
+**How it works.** We add articles under the date they were published during loading. FOr a specific range of dates being requested, we use an inclusive subMap that selects the tdates between the two endpoints. The articles are returned oldest first.
+
+**Why a TreeMap.** The dates are already sorted, so it made it really easy to select a range of them with a TreeMap. It also means we dont have to scan every article every time a date range is entered.
+
+### Monthly word counts and trends.
+
+MonthlyWordCounter stores a TreeMap<YearMonth, Map<String, Integer>>. Each month has a map showing how many times each word appeared.
+
+
+**How it works.** We count words from the titles and bodies while its loading, skipping any single character tokens or stop words. For trends, we look for the requested word in every month given in the range and any months with no matches get a count of zero.
+
+**Why a TreeeMap and SavedCounts.** When we count during loading, it allos us to not have to read through text for every request. Additionally, the TreeMap lets us store months in order, making it nice and simple when we want to return tred results because they will appear chronologically.
+
+### HashMap for article ID's
+
+ArticleDataRepository uses a HashMap<String, Article> to find an article by its ID.
+
+
+**How it works.** in our HashMap, the ID is the key, and the article is the value. If an ID appears more than once, we keep the first article and any later copies are left out.
+
+**Why a HashMap.** When using the HashMap, looking up an ID only takes O(1) time on average so we dont need to search trhough full article list. We also save our program from adding extra search results or word counts by leaving out the duplicate IDs.
+
+
 
 ...
 
@@ -151,6 +252,29 @@ public final class AppLogger {
 - Each line has a timestamp, a level and a message, like `[2026-11-20 14:21:55] WARN  Invalid menu choice: 9`. The levels are INFO, WARN and ERROR.
 - We log startup, data loading, every menu choice, every command and search query (with how many results came back), validation failures, and exit.
 
+### Strategy: CSV and JSON parsing
+
+We implemented the strategy pattern for reading article files. CSV and JSON require different parsing code, but in both cases we needed to give the loader a list of Article objects.
+
+**How it works.** ArticleParser defines our parse method. CsvArticleParser implements it with OpenCSV, while JsonArticleParser implements it with Jackson. ArticleLoader checks the file extension and chooses which parser to use:
+
+```java
+ArticleParser parser;
+
+	if (filePath.toLowerCase().endsWith(".csv")) {
+    	parser = new CsvArticleParser();
+	} else if (filePath.toLowerCase().endsWith(".json")) {
+    	parser = new JsonArticleParser();
+	} else {
+    	throw new IllegalArgumentException("File must be CSV or JSON");
+	}
+
+List<Article> articles = parser.parse(filePath);
+```
+
+After this, the loader wil handle the returned articles the same, removing duplicate IDs. 
+
+**Why Strategy.** The file-reading step changes depending on whether we are working with CSV or JSON, while the rest of our loading process stays the same. By keeping each parser with the same intefrace, we can cahnge the parsing code without changing things like the search service, UI< or our overall repository. Additionally, if we added another format in the future, we could write another implementation of our parser and add it to the loaders section
 
 ...
 
