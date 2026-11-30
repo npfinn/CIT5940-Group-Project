@@ -56,6 +56,15 @@ public class Main {
         	return;
         }
         
+        //Startup requires us to stop if no articles get loaded
+        if (repository.getTotalArticleCount() == 0) {
+        	
+        	AppLogger.getInstance().error("No valid aritcles could load from" + dataPath);
+        	System.out.println("Error: NO valid articles laoded from " + dataPath);
+        	AppLogger.getInstance().close();
+        	return;
+        }
+        
         
         
         

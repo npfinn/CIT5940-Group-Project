@@ -64,7 +64,7 @@ public class JsonArticleParser implements ArticleParser {
 			
 			
 			//Skip article if any info is missing
-			if (id != null && !id.isBlank() && dateText != null && !dateText.isBlank() && title != null && !title.isBlank() && body != null && !body.isBlank() && url != null && !url.isBlank() && source != null && !source.isBlank()) {
+			if (id != null && !id.isBlank() && dateText != null && !dateText.isBlank() && title != null && !title.isBlank() && body != null && !body.isBlank()) {
 				
 			
 			
