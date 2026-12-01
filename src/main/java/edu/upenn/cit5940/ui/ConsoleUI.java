@@ -61,9 +61,20 @@ public class ConsoleUI {
      * @param dataPath the data file path shown in the "Loading articles from" line
      */
     public void showStartup(String dataPath) {
+        printBanner(out, dataPath);
+        showLoadComplete();
+    }
+
+    // first startup lines; static so Main can print them before the data is loaded
+    // (a failed load then still shows the title and what was being loaded)
+    public static void printBanner(PrintStream out, String dataPath) {
         out.println("=== Tech News Search Engine ===");
         out.println("Initializing n-tier architecture...");
         out.println("Loading articles from: " + dataPath);
+    }
+
+    // remaining startup lines, printed once the articles are loaded
+    public void showLoadComplete() {
         out.println(service.getArticleCount() + " articles loaded");
         out.println("Architecture initialization complete!");
         out.println();

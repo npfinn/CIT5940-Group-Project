@@ -47,6 +47,9 @@ public class Main {
         AppLogger.init(logPath);
         AppLogger.getInstance().info("Application starting");
 
+        // print the first startup lines now, so they show even if loading fails
+        ConsoleUI.printBanner(System.out, dataPath);
+
         // 3. Build the data tier: load and index the articles from dataPath
         ArticleRepository repository;
         
@@ -67,7 +70,7 @@ public class Main {
 
             repository = new ArticleDataRepository(articles, stopWordLoader.load("data/stop_words.txt"));
             
-        }  catch (IOException | IllegalArgumentException e) {
+        }  catch (IOException | RuntimeException e) {
         	
         	//Stop before opening the menu if either file couldnt load
             AppLogger.getInstance().error("Could not load article data", e);
@@ -89,7 +92,7 @@ public class Main {
         SearchEngineService service = new SearchEngineService(repository);
         // 5. Build the presentation tier, print startup messages, then hand control to the menu loop.
         ConsoleUI ui = new ConsoleUI(service, System.in, System.out);
-        ui.showStartup(dataPath);
+        ui.showLoadComplete();
         ui.run();
     }
 }

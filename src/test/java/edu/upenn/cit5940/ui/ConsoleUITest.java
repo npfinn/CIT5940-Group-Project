@@ -409,7 +409,7 @@ class ConsoleUITest {
     @Test
     void trendsInvalidPeriodOrOrderShowsError() {
         has(run("2", "trends ai 2022-13 2022-14", "menu", "4"), "invalid date provided");
-        has(run("2", "trends ai 2022-09 2022-07", "menu", "4"), "invalid date range");
+        has(run("2", "trends ai 2022-09 2022-07", "menu", "4"), "invalid date provided");
     }
 
     @Test
@@ -458,8 +458,13 @@ class ConsoleUITest {
     }
 
     @Test
+    void interactiveArticlesRejectsBadOrder() {
+        has(run("1", "5", "2022-09-01", "2022-07-01", "", "8", "4"), "invalid date provided");
+    }
+
+    @Test
     void interactiveTrendsRejectsBadOrder() {
-        has(run("1", "4", "ai", "2022-09", "2022-07", "", "8", "4"), "invalid date range");
+        has(run("1", "4", "ai", "2022-09", "2022-07", "", "8", "4"), "invalid date provided");
     }
 
     @Test

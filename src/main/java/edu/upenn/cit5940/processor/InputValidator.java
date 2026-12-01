@@ -16,14 +16,13 @@ public final class InputValidator {
 
     public static final String INVALID_DATE_MESSAGE =
             "Error: Invalid date provided. Please use the YYYY-MM-DD format with valid values.";
-    public static final String INVALID_DATE_RANGE_MESSAGE =
-            "Error: Invalid date range. The start date must not be after the end date.";
+    // a reversed range (start after end) reuses the same invalid-date message
+    public static final String INVALID_DATE_RANGE_MESSAGE = INVALID_DATE_MESSAGE;
     // Appendix A only specifies an "invalid" + "date" error, so the period messages
     // use the word "date" too (a month is still a date value).
     public static final String INVALID_PERIOD_MESSAGE =
             "Error: Invalid date provided. Please use the YYYY-MM format with valid values.";
-    public static final String INVALID_PERIOD_RANGE_MESSAGE =
-            "Error: Invalid date range. The start period must not be after the end period.";
+    public static final String INVALID_PERIOD_RANGE_MESSAGE = INVALID_PERIOD_MESSAGE;
 
     // exact shapes first, so things like "2024-1-5" or "24-01-05" are rejected
     // even though the parser might be lenient about them.
