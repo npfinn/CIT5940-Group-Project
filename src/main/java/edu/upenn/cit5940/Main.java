@@ -19,7 +19,10 @@ import edu.upenn.cit5940.logging.AppLogger;
 import edu.upenn.cit5940.processor.SearchEngineService;
 import edu.upenn.cit5940.ui.ConsoleUI;
 import java.io.IOException;
+import java.io.File;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Program entry point and composition root.
@@ -40,7 +43,7 @@ public class Main {
 
     public static void main(String[] args) {
         // 1. Parse optional command-line arguments (data file, then log file)
-        String dataPath = args.length > 0 ? args[0] : DEFAULT_DATA_FILE;
+        String dataPath = args.length > 0 ? args[0] : findDefaultDataFile();
         String logPath = args.length > 1 ? args[1] : DEFAULT_LOG_FILE;
 
         // 2. Configure the global logger first so every later step can log
@@ -63,18 +66,32 @@ public class Main {
             // without showing the menu, like an unreadable file.
             if (articles.isEmpty()) {
                 AppLogger.getInstance().error("No valid articles found in " + dataPath);
-                System.out.println("Error: No valid articles could be loaded from " + dataPath + ". Exiting.");
+                System.out.println("Error: No valid articles could be loaded from " + dataPath
+                        + " (every record was missing an essential field or had an invalid date; see the log). Exiting.");
                 AppLogger.getInstance().close();
                 return;
             }
 
-            repository = new ArticleDataRepository(articles, stopWordLoader.load("data/stop_words.txt"));
+            // stop words live in the execution directory or its data subfolder; if the list
+            // is missing we warn and carry on without it rather than refusing to start
+            String stopWordsPath = StopWordLoader.findDefaultFile();
+            Set<String> stopWords;
+            if (stopWordsPath == null) {
+                AppLogger.getInstance().warn("stop_words.txt not found in . or data/; continuing without stop words");
+                stopWords = new HashSet<>();
+            } else {
+                stopWords = stopWordLoader.load(stopWordsPath);
+                AppLogger.getInstance().info("Loaded " + stopWords.size() + " stop words from " + stopWordsPath);
+            }
+
+            repository = new ArticleDataRepository(articles, stopWords);
             
         }  catch (IOException | RuntimeException e) {
         	
         	//Stop before opening the menu if either file couldnt load
             AppLogger.getInstance().error("Could not load article data", e);
-            System.out.println("Error: Could not load article data: " + e.getMessage());
+            System.out.println("Error: Could not load article data from " + dataPath + ": "
+                    + e.getClass().getSimpleName() + ": " + e.getMessage());
             AppLogger.getInstance().close();
         	
         	return;
@@ -94,5 +111,15 @@ public class Main {
         ConsoleUI ui = new ConsoleUI(service, System.in, System.out);
         ui.showLoadComplete();
         ui.run();
+    }
+
+    // default data file: articles.csv in the execution directory or its data subfolder
+    private static String findDefaultDataFile() {
+        for (String path : new String[] {"articles.csv", DEFAULT_DATA_FILE}) {
+            if (new File(path).isFile()) {
+                return path;
+            }
+        }
+        return DEFAULT_DATA_FILE; // not found: the normal "could not load" error explains it
     }
 }

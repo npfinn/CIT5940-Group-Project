@@ -2,83 +2,163 @@ package edu.upenn.cit5940.datamanagement;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
-import com.fasterxml.jackson.core.JsonFactory;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.core.JsonToken;
-import com.fasterxml.jackson.core.TreeNode;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-
-
-import java.util.HashMap; //Hashmap to hold article fields
+import java.util.Locale;
 import java.util.Map;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
-import edu.upenn.cit5940.common.dto.Article;
+import java.util.regex.Pattern;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.JsonToken;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.MappingIterator;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import edu.upenn.cit5940.common.dto.Article;
 import edu.upenn.cit5940.logging.AppLogger;
 
+/**
+ * Strategy for reading articles from JSON. Accepted layouts:
+ *   - a root array of article objects:            [ {...}, {...} ]
+ *   - a wrapper object holding that array:        {"articles": [ ... ]}  (or "data", "results", ...)
+ *   - one article object per line (NDJSON), or a single article object
+ * Keys are matched case-insensitively and a few common aliases are accepted.
+ * Essential fields are the article ID, title and date (spec: "missing an essential field
+ * (e.g., article ID, title)"); body, url and source are optional and default to "".
+ */
 public class JsonArticleParser implements ArticleParser {
 	
+	//accepted names for each field, lower case
+	private static final String[] ID_KEYS = {"uri", "id", "articleid", "article_id"};
+	private static final String[] DATE_KEYS = {"date", "datetime", "publishedat", "published_date", "published", "datetimepub"};
+	private static final String[] TITLE_KEYS = {"title"};
+	private static final String[] BODY_KEYS = {"body", "content", "text"};
+	private static final String[] URL_KEYS = {"url", "link"};
+	private static final String[] SOURCE_KEYS = {"source"};
+	
+	//wrapper keys we prefer when the root is an object that holds the article array
+	private static final String[] WRAPPER_KEYS = {"articles", "data", "results", "items", "records"};
+	
+	//yyyy-MM-dd at the start, optionally followed by a time ("T..." or " ...")
+	private static final Pattern DATE_PREFIX = Pattern.compile("\\d{4}-\\d{2}-\\d{2}([T ].*)?");
+	
 	@Override
-	public List<Article> parse(String filePath) throws IOException{
+	public List<Article> parse(String filePath) throws IOException {
 		
-		//Store articles from JSON
 		List<Article> articles = new ArrayList<>();
+		ObjectMapper mapper = new ObjectMapper();
+		int[] recordNumber = {0};
+		boolean sawValue = false;
 		
-		//Open JSON with Jackson. The ObjectMapper lets us read each article as a tree,
-		//so nested values (for example a "source" object) are not lost.
-		JsonFactory factory = new ObjectMapper().getFactory();
-		
-		try (JsonParser parser = factory.createParser(new File(filePath))){
-			
+		try (JsonParser parser = mapper.getFactory().createParser(new File(filePath))) {
 			JsonToken first = parser.nextToken();
-			
-			if (first == JsonToken.START_OBJECT) {
-				//some files wrap the list in an object, e.g. {"articles": [...]}:
-				//find the first array inside it and read that
-				JsonNode records = findArray(parser.readValueAsTree());
-				if (records == null) {
-					throw new IOException("JSON file must contain an array of articles");
-				}
-				int recordNumber = 0;
-				for (JsonNode node : records) {
-					recordNumber++;
-					addRecord(node, recordNumber, filePath, articles);
-				}
-				return articles;
-			}
-			
-			//otherwise the file should start with an array
-			if (first != JsonToken.START_ARRAY) {
-				throw new IOException("JSON file must contain an array");
-			}
-			
-			int recordNumber = 0;
-			
-			try {
-				//read one article (array element) at a time
+			if (first == JsonToken.START_ARRAY) {
+				//root array: stream one element at a time, so a file that breaks part way
+				//through still keeps every record before the break
+				sawValue = true;
 				JsonToken token;
 				while ((token = parser.nextToken()) != JsonToken.END_ARRAY && token != null) {
-					recordNumber++;
-					JsonNode node = parser.readValueAsTree();
-					addRecord(node, recordNumber, filePath, articles);
+					JsonNode record = parser.readValueAsTree();
+					recordNumber[0]++;
+					addRecord(record, recordNumber[0], filePath, articles);
 				}
-			} catch (IOException e) {
-				//broken JSON part way through: keep what we already loaded (if anything)
-				if (articles.isEmpty()) {
+			} else if (first != null) {
+				//root object(s): a wrapper, a single article, or NDJSON (one object per line).
+				//readValues keeps reading root-level values until the end of the file.
+				try (MappingIterator<JsonNode> roots = mapper.readerFor(JsonNode.class).readValues(parser)) {
+					while (roots.hasNextValue()) {
+						JsonNode root = roots.nextValue();
+						sawValue = true;
+						for (JsonNode record : recordsIn(root, filePath)) {
+							recordNumber[0]++;
+							addRecord(record, recordNumber[0], filePath, articles);
+						}
+					}
+				} catch (RuntimeException e) {
+					//MappingIterator reports syntax errors as unchecked exceptions
+					if (e.getCause() instanceof JsonProcessingException jpe) throw jpe;
 					throw e;
 				}
-				AppLogger.getInstance().warn("Stopped reading " + filePath + " at record " + recordNumber
-						+ ": malformed JSON (" + e.getMessage() + "). Kept " + articles.size() + " articles");
 			}
-			
-			return articles;
 		} catch (JsonProcessingException e) {
-			throw new IOException("Malformed JSON in " + filePath + ": " + e.getOriginalMessage(), e);
+			//broken JSON: keep what we already loaded (if anything), otherwise report the file as unreadable
+			if (articles.isEmpty()) {
+				throw new IOException("Malformed JSON in " + filePath + ": " + e.getOriginalMessage(), e);
+			}
+			AppLogger.getInstance().warn("Stopped reading " + filePath + " after record " + recordNumber[0]
+					+ ": malformed JSON (" + e.getOriginalMessage() + "). Kept " + articles.size() + " articles");
 		}
+		
+		if (!sawValue) {
+			throw new IOException("JSON file is empty: " + filePath);
+		}
+		AppLogger.getInstance().info("JSON parser read " + recordNumber[0] + " records from " + filePath
+				+ ", kept " + articles.size());
+		return articles;
+	}
+	
+	//Works out which nodes are the article records inside one root-level value
+	private static List<JsonNode> recordsIn(JsonNode root, String filePath) throws IOException {
+		List<JsonNode> records = new ArrayList<>();
+		if (root.isArray()) {
+			root.forEach(records::add);
+		} else if (root.isObject()) {
+			if (looksLikeArticle(root)) {
+				records.add(root); //NDJSON line or a single article
+			} else {
+				JsonNode array = findArticleArray(root);
+				if (array == null) {
+					throw new IOException("No array of article objects found in " + filePath);
+				}
+				array.forEach(records::add);
+			}
+		} else {
+			records.add(root); //a bare value: addRecord logs it as "not an object"
+		}
+		return records;
+	}
+	
+	//An object is an article if it has an id or a title key itself
+	private static boolean looksLikeArticle(JsonNode node) {
+		Map<String, JsonNode> fields = lowerCaseFields(node);
+		for (String k : ID_KEYS) if (fields.containsKey(k)) return true;
+		for (String k : TITLE_KEYS) if (fields.containsKey(k)) return true;
+		return false;
+	}
+	
+	//Finds the article array in a wrapper object: an array whose elements are objects.
+	//Preferred wrapper keys are tried first, then any other key; nested wrapper objects
+	//(e.g. {"articles": {"results": [...]}}) are followed. Arrays inside articles are never searched.
+	private static JsonNode findArticleArray(JsonNode wrapper) {
+		Map<String, JsonNode> fields = lowerCaseFields(wrapper);
+		List<JsonNode> candidates = new ArrayList<>();
+		for (String key : WRAPPER_KEYS) {
+			if (fields.containsKey(key)) candidates.add(fields.get(key));
+		}
+		candidates.addAll(fields.values());
+		
+		for (JsonNode child : candidates) {
+			if (isArrayOfObjects(child)) return child;
+		}
+		for (JsonNode child : candidates) {
+			if (child.isObject() && !looksLikeArticle(child)) {
+				JsonNode found = findArticleArray(child);
+				if (found != null) return found;
+			}
+		}
+		return null;
+	}
+	
+	private static boolean isArrayOfObjects(JsonNode node) {
+		if (!node.isArray()) return false;
+		for (JsonNode e : node) {
+			if (e.isObject()) return true;
+		}
+		return false;
 	}
 	
 	//Checks one JSON record and adds it to the list if it is valid; otherwise logs why it was skipped.
@@ -93,92 +173,95 @@ public class JsonArticleParser implements ArticleParser {
 	
 	private static void checkAndAdd(JsonNode node, int recordNumber, String filePath, List<Article> articles) {
 		
-		//something other than an object in the array: skip it and keep going
+		//something other than an object: skip it and keep going
 		if (node == null || !node.isObject()) {
 			AppLogger.getInstance().warn("Skipping JSON record " + recordNumber + " in " + filePath + ": not an object");
 			return;
 		}
 		
-		//get the fields we need from each article ("id"/"dateTime" are accepted as alternatives)
-		String id = field(node, "uri", "id");
-		String dateText = field(node, "date", "dateTime");
-		String title = field(node, "title");
-		String body = field(node, "body");
-		String url = field(node, "url");
-		String source = field(node, "source");
+		Map<String, JsonNode> fields = lowerCaseFields(node);
+		String id = text(fields, ID_KEYS);
+		String dateText = text(fields, DATE_KEYS);
+		String title = text(fields, TITLE_KEYS);
 		
-		//Skip the record if any required field is missing or blank
-		//(same rule as the CSV parser)
-		if (isBlank(id) || isBlank(dateText) || isBlank(title) || isBlank(body)
-				|| isBlank(url) || isBlank(source)) {
+		//essential fields: skip the record and say which one is missing
+		String missing = isBlank(id) ? "article ID" : isBlank(title) ? "title" : isBlank(dateText) ? "date" : null;
+		if (missing != null) {
 			AppLogger.getInstance().warn("Skipping JSON record " + recordNumber + " (id " + id + ") in "
-					+ filePath + ": required field is missing or blank");
+					+ filePath + ": missing or blank " + missing);
 			return;
 		}
 		
-		//convert date into localdate format
 		LocalDate date = parseDate(dateText);
 		if (date == null) {
-			//Log the bad date before moving to the next article
-			AppLogger.getInstance().warn("Skipping JSON article " + id + " in " + filePath + ": invalid date " + dateText);
+			AppLogger.getInstance().warn("Skipping JSON record " + recordNumber + " (id " + id + ") in "
+					+ filePath + ": invalid date " + dateText);
 			return;
 		}
+		
+		//optional fields default to ""
+		String body = orEmpty(text(fields, BODY_KEYS));
+		String url = orEmpty(text(fields, URL_KEYS));
+		String source = orEmpty(sourceText(fields.get("source")));
 		
 		articles.add(new Article(id, date, title, body, url, source));
 	}
 	
-	//Accepts "2022-07-08" and date-times like "2022-07-08T21:13:00Z" or "2022-07-08 21:13:00"
+	//Accepts yyyy-MM-dd and ISO date-times such as 2022-07-08T21:13:00Z, 2022-07-08T21:13:00.123+02:00
+	//or 2022-07-08 21:13:00; only the calendar date is kept. Impossible dates (2023-02-30) are rejected.
 	private static LocalDate parseDate(String text) {
 		String t = text.trim();
-		if (t.length() > 10 && (t.charAt(10) == 'T' || t.charAt(10) == ' ')) {
-			t = t.substring(0, 10);
+		if (!DATE_PREFIX.matcher(t).matches()) {
+			return null;
 		}
 		try {
-			return LocalDate.parse(t);
+			return LocalDate.parse(t.substring(0, 10));
 		} catch (DateTimeParseException e) {
 			return null;
 		}
 	}
 	
-	//Returns the text of the first of the given field names that is present
-	private static String field(JsonNode node, String... names) {
-		for (String name : names) {
-			String value = asText(node.get(name));
-			if (value != null) {
+	//field name (lower case) -> value, so key matching is case-insensitive
+	private static Map<String, JsonNode> lowerCaseFields(JsonNode node) {
+		Map<String, JsonNode> map = new HashMap<>();
+		for (Iterator<Map.Entry<String, JsonNode>> it = node.fields(); it.hasNext(); ) {
+			Map.Entry<String, JsonNode> e = it.next();
+			map.putIfAbsent(e.getKey().toLowerCase(Locale.ROOT), e.getValue());
+		}
+		return map;
+	}
+	
+	//text of the first alias that has a non-blank value
+	private static String text(Map<String, JsonNode> fields, String[] keys) {
+		for (String key : keys) {
+			String value = asText(fields.get(key));
+			if (!isBlank(value)) {
 				return value;
 			}
 		}
 		return null;
 	}
 	
-	//Depth-first search for the first array inside a wrapper object
-	private static JsonNode findArray(TreeNode root) {
-		if (!(root instanceof JsonNode node)) {
-			return null;
+	//a source may be a plain string or an object like {"uri": "x.com", "title": "X"}
+	private static String sourceText(JsonNode node) {
+		if (node != null && node.isObject()) {
+			Map<String, JsonNode> f = lowerCaseFields(node);
+			String name = text(f, new String[] {"title", "name", "uri"});
+			if (name != null) return name;
 		}
-		if (node.isArray()) {
-			return node;
-		}
-		for (JsonNode child : node) {
-			if (child.isContainerNode()) {
-				JsonNode found = findArray(child);
-				if (found != null) {
-					return found;
-				}
-			}
-		}
-		return null;
+		return asText(node);
 	}
 	
-	//Turns a JSON value into text: plain values as-is, objects/arrays as their JSON, null as null
-	private static String asText(TreeNode node) {
-		if (node == null || node instanceof JsonNode n && n.isNull()) {
+	//plain values as text (numbers included), objects/arrays as their JSON, null as null
+	private static String asText(JsonNode node) {
+		if (node == null || node.isNull() || node.isMissingNode()) {
 			return null;
 		}
-		if (node instanceof JsonNode n && n.isValueNode()) {
-			return n.asText();
-		}
-		return node.toString();
+		return node.isValueNode() ? node.asText() : node.toString();
+	}
+	
+	private static String orEmpty(String s) {
+		return s == null ? "" : s;
 	}
 	
 	private static boolean isBlank(String s) {

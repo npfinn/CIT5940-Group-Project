@@ -8,6 +8,19 @@ import java.util.Set;
 
 public class StopWordLoader {
 	
+	//Where the stop-word list may live (spec: the execution directory or its data subfolder)
+	public static final String[] DEFAULT_LOCATIONS = {"stop_words.txt", "data/stop_words.txt"};
+	
+	//Returns the first default location that exists, or null if there is none
+	public static String findDefaultFile() {
+		for (String path : DEFAULT_LOCATIONS) {
+			if (new java.io.File(path).isFile()) {
+				return path;
+			}
+		}
+		return null;
+	}
+	
 	//Will read stop words from the text file and returns a set containing the words
 	
 	public Set<String> load(String filePath) throws IOException{
